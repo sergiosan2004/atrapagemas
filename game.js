@@ -90,6 +90,24 @@ function generateGrid() {
   return grid;
 }
 
+function gridSignature(grid) {
+  return grid.flat().map(c => c.gemId).join(',');
+}
+
+function generateUniqueGrid(existingSignatures = new Set()) {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const grid = generateGrid();
+    const sig = gridSignature(grid);
+    if (!existingSignatures.has(sig)) {
+      existingSignatures.add(sig);
+      return grid;
+    }
+  }
+  const grid = generateGrid();
+  existingSignatures.add(gridSignature(grid));
+  return grid;
+}
+
 function timeAgo(ts) {
   if (!ts) return '-';
   const d = Math.floor((Date.now() - ts) / 1000);
@@ -198,20 +216,22 @@ const GameState = {
   async createGame(hostName) {
     const code = generateGameCode();
     localStorage.setItem('atrapagemas_code', code);
+    const grid = generateGrid();
     const state = {
       code,
       started: false,
       ended: false,
       startedAt: null,
       host: { name: hostName, createdAt: Date.now() },
-      players: {},
+      players: {
+        0: { name: hostName, idx: 0, joinedAt: Date.now(), grid, score: 0, moves: 0, lastAction: null, isHost: true }
+      },
       log: []
     };
-    // write directly to new path
     await fetch(`${FIREBASE_ROOT}/partidas/${code}.json`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(state)
     });
-    localStorage.setItem('atrapagemas_me', JSON.stringify({ role: 'host', name: hostName, code }));
+    localStorage.setItem('atrapagemas_me', JSON.stringify({ role: 'player', name: hostName, idx: 0, code, isHost: true }));
     await this._logDirect(code, `Partida ${code} creada por ${hostName}`);
     await fetchFullState();
     return code;
@@ -220,7 +240,6 @@ const GameState = {
   async joinGame(code, name) {
     const clean = (code || '').trim().toUpperCase();
     if (!clean) return { ok: false, reason: 'missing_code' };
-    // check exists
     const snap = await fetch(`${FIREBASE_ROOT}/partidas/${clean}.json`).then(r => r.json()).catch(() => null);
     if (!snap) return { ok: false, reason: 'not_found' };
     if (snap.ended) return { ok: false, reason: 'ended' };
@@ -232,25 +251,32 @@ const GameState = {
     const playersArr = Object.keys(playersObj).sort((a,b)=>Number(a)-Number(b)).map(k=>playersObj[k]).filter(Boolean);
     const existingIdx = playersArr.findIndex(p => p && p.name === name);
     if (existingIdx !== -1) {
-      localStorage.setItem('atrapagemas_me', JSON.stringify({ role: 'player', name, idx: existingIdx, code: clean }));
+      const existing = playersArr[existingIdx];
+      const isHost = !!(existing && existing.isHost) || (snap.host && snap.host.name === name);
+      localStorage.setItem('atrapagemas_me', JSON.stringify({ role: 'player', name, idx: existingIdx, code: clean, isHost }));
       await fetchFullState();
       return { ok: true, idx: existingIdx, code: clean };
     }
     if (Number.isFinite(MAX_PLAYERS) && playersArr.length >= MAX_PLAYERS) return { ok: false, reason: 'full' };
     const idx = playersArr.length;
+    const existingSigs = new Set(playersArr.map(p => p.grid ? gridSignature(p.grid) : '').filter(Boolean));
+    const grid = generateUniqueGrid(existingSigs);
+    const isHost = !!(snap.host && snap.host.name === name);
     await fbSet(`players/${idx}`, {
-      name, idx, joinedAt: Date.now(), grid: generateGrid(), score: 0, moves: 0, lastAction: null
+      name, idx, joinedAt: Date.now(), grid, score: 0, moves: 0, lastAction: null, isHost
     });
     await this._log(`${name} se unio como Jugador ${idx + 1}`);
-    localStorage.setItem('atrapagemas_me', JSON.stringify({ role: 'player', name, idx, code: clean }));
+    localStorage.setItem('atrapagemas_me', JSON.stringify({ role: 'player', name, idx, code: clean, isHost }));
     await fetchFullState();
     return { ok: true, idx, code: clean };
   },
 
   async startGame() {
     const players = getPlayersArray(cachedState);
+    const sigs = new Set();
     for (const p of players) {
-      await fbPatch(`players/${p.idx}`, { score: 0, moves: 0, lastAction: null, grid: generateGrid() });
+      const grid = generateUniqueGrid(sigs);
+      await fbPatch(`players/${p.idx}`, { score: 0, moves: 0, lastAction: null, grid });
     }
     await fbPatch('', { started: true, ended: false, startedAt: Date.now() });
     await this._log('La partida ha comenzado');
