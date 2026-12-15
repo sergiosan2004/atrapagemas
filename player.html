@@ -253,7 +253,7 @@
 <!-- Overlay espera -->
 <div class="wait-overlay" id="wait-overlay">
   <div class="wait-icon">💎</div>
-  <div class="wait-title">Esperando al admin</div>
+  <div class="wait-title">Esperando inicio</div>
   <div class="wait-sub">Partida comenzando...</div>
   <div class="wait-dots"><div class="wait-dot"></div><div class="wait-dot"></div><div class="wait-dot"></div></div>
 </div>
@@ -535,7 +535,7 @@
       overlay.classList.remove('hidden');
       if (state.ended) {
         document.querySelector('.wait-title').textContent = 'Partida finalizada';
-        document.querySelector('.wait-sub').textContent = 'El administrador ha terminado la partida.';
+        document.querySelector('.wait-sub').textContent = 'El host ha terminado la partida.';
         document.querySelector('.wait-dots').style.display = 'none';
       }
     }

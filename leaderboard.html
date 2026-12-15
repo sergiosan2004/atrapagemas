@@ -214,7 +214,7 @@
 <script src="game.js"></script>
 <script>
   const me = GameState.getMe();
-  if (me?.role === 'admin') document.getElementById('admin-link').style.display = 'inline-flex';
+  if (me?.role === 'host') document.getElementById('host-link').style.display = 'inline-flex';
 
   const COLORS = ['#ff7090','#50cc80','#55aaff','#ffbb00','#bb55ff'];
   const MEDALS = ['🥇','🥈','🥉','',''];
