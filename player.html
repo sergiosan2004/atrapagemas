@@ -257,6 +257,7 @@
   <div class="wait-sub">Comparte el codigo y espera a que el host inicie la partida.</div>
   <div class="wait-dots"><div class="wait-dot"></div><div class="wait-dot"></div><div class="wait-dot"></div></div>
   <button class="btn btn-success" id="btn-start-game-overlay" style="display:none;" onclick="hostStartGame()">Iniciar partida</button>
+  <button class="btn btn-danger" id="btn-end-game-overlay" style="display:none;" onclick="hostEndGame()">Terminar partida</button>
   <button class="btn btn-danger" id="btn-leave-game-overlay" style="display:none;" onclick="leaveGame()">Salir y nueva partida</button>
 </div>
 
@@ -296,6 +297,7 @@
 <div class="top-bar">
   <a href="index.html" class="top-bar-logo title-font">⬡ Atrapagemas</a>
   <span id="player-name-bar" class="top-bar-info">Jugador</span>
+  <button class="btn btn-danger" id="btn-end-game" style="display:none;padding:0.45rem 0.7rem;font-size:0.72rem;" onclick="hostEndGame()">Terminar partida</button>
   <span class="top-bar-badge badge-player" id="player-badge">J1</span>
 </div>
 
@@ -527,6 +529,7 @@
   }
 
   let startingGame = false;
+  let endingGame = false;
 
   async function hostStartGame() {
     const state = GameState.get();
@@ -551,11 +554,28 @@
     location.href = 'index.html';
   }
 
+  async function hostEndGame() {
+    if (endingGame) return;
+    if (!confirm('¿Terminar la partida para todos? Se guardara la clasificacion.')) return;
+    endingGame = true;
+    const buttons = [document.getElementById('btn-end-game'), document.getElementById('btn-end-game-overlay')];
+    buttons.forEach(btn => { if (btn) { btn.disabled = true; btn.textContent = 'Terminando...'; } });
+    try {
+      await GameState.endGame();
+      location.href = 'leaderboard.html';
+    } finally {
+      endingGame = false;
+      buttons.forEach(btn => { if (btn) { btn.disabled = false; btn.textContent = 'Terminar partida'; } });
+    }
+  }
+
   function refresh() {
     const state = GameState.get();
     const players = GameState.getPlayers();
     const overlay = document.getElementById('wait-overlay');
     const startBtn = document.getElementById('btn-start-game-overlay');
+    const endBtn = document.getElementById('btn-end-game');
+    const endBtnOverlay = document.getElementById('btn-end-game-overlay');
     const leaveBtn = document.getElementById('btn-leave-game-overlay');
     const title = document.querySelector('.wait-title');
     const sub = document.querySelector('.wait-sub');
@@ -579,8 +599,11 @@
     const isHost = !!(me.isHost || me.role === 'host' || (state.host && state.host.name === me.name) || (player && player.isHost));
     const hasPlayer = !!player;
     const canStart = isHost && hasPlayer && !state.started && !state.ended && !startingGame;
+    const canEnd = isHost && hasPlayer && !state.ended && !endingGame;
 
     startBtn.style.display = canStart ? 'inline-flex' : 'none';
+    endBtn.style.display = canEnd ? 'inline-flex' : 'none';
+    endBtnOverlay.style.display = canEnd ? 'inline-flex' : 'none';
     leaveBtn.style.display = hasPlayer ? 'none' : 'inline-flex';
 
     if (state.ended) {
