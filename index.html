@@ -111,6 +111,11 @@
   }
 
   async function enterGame() {
+    const currentSession = GameState.getMe();
+    if (currentSession && currentSession.code) {
+      window.location.href = 'player.html';
+      return;
+    }
     const name = document.getElementById('player-name').value.trim();
     const btn = document.getElementById('enter-btn');
     document.getElementById('code-error').style.display = 'none';
@@ -134,7 +139,7 @@
       btn.textContent = 'Uniendose...';
       const res = await GameState.joinGame(code, name);
       if (!res.ok) {
-        const msgs = { not_found: 'No existe una partida con ese codigo.', full: 'La partida esta llena.', ended: 'Esa partida ya ha terminado.', missing_code: 'Introduce el codigo.' };
+        const msgs = { not_found: 'No existe una partida con ese codigo.', full: 'La partida esta llena.', started: 'La partida ya ha comenzado.', ended: 'Esa partida ya ha terminado.', missing_code: 'Introduce el codigo.' };
         showError(msgs[res.reason] || 'No se pudo unir a la partida.');
         btn.textContent = 'Unirse a partida';
         btn.disabled = false;
@@ -167,23 +172,26 @@
 
   // If already in a game, show status
   const me = GameState.getMe();
-  if (me && me.code) {
-    localStorage.setItem('atrapagemas_code', me.code);
+  const savedCode = (me && me.code) || localStorage.getItem('atrapagemas_code');
+  if (savedCode) {
+    localStorage.setItem('atrapagemas_code', savedCode);
     document.getElementById('reset-session').style.display = 'block';
-    if (me.isHost) {
+    if (me && me.isHost) {
       selectMode('create');
-      document.getElementById('created-code').textContent = me.code;
+      document.getElementById('created-code').textContent = savedCode;
       document.getElementById('code-display').style.display = 'block';
       document.getElementById('enter-btn').textContent = 'Volver a la partida';
       document.getElementById('enter-btn').onclick = () => { window.location.href = 'player.html'; };
-      renderSlots();
     } else {
       selectMode('join');
-      document.getElementById('game-code').value = me.code;
-      document.getElementById('player-name').value = me.name || '';
-      document.getElementById('enter-btn').textContent = 'Volver a la partida';
-      document.getElementById('enter-btn').onclick = () => { window.location.href = 'player.html'; };
+      document.getElementById('game-code').value = savedCode;
+      document.getElementById('player-name').value = me ? (me.name || '') : '';
+      if (me) {
+        document.getElementById('enter-btn').textContent = 'Volver a la partida';
+        document.getElementById('enter-btn').onclick = () => { window.location.href = 'player.html'; };
+      }
     }
+    renderSlots();
   }
 
   setInterval(renderSlots, 1500);

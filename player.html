@@ -336,7 +336,10 @@
 <script src="game.js"></script>
 <script>
   const me = GameState.getMe();
-  if (!me || !me.code || (me.role !== 'player' && me.role !== 'host')) location.href = 'index.html';
+  if (!me || !me.code || (me.role !== 'player' && me.role !== 'host')) {
+    location.replace('index.html');
+    throw new Error('redirect');
+  }
 
   let myIdx = Math.max(0, Number(me.idx) || 0);
   document.getElementById('player-name-bar').textContent = me.name;
@@ -407,7 +410,7 @@
   function handleCellClick(r, c) {
     const state = GameState.get();
     if (!state.started || state.ended) return;
-    const player = GameState.getPlayers()[myIdx];
+    const player = (state.players && state.players[myIdx]) || GameState.getPlayers()[myIdx];
     if (!player) return;
     const activeRow = getActiveRow(player.grid);
     if (r !== activeRow) return;
@@ -438,14 +441,13 @@
     const code = ['d0','d1','d2','d3'].map(id => document.getElementById(id).value).join('');
     if (code.length < 4) return;
 
-    const ok = await GameState.revealCell(myIdx, pendingCell.r, pendingCell.c, code);
+    const { r, c } = pendingCell;
+    const ok = await GameState.revealCell(myIdx, r, c, code);
 
     if (ok) {
-      // Cerrar modal y refrescar
       closeModal();
 
-      // Pop effect
-      const cellEl = document.getElementById(`cell-${pendingCell.r}-${pendingCell.c}`);
+      const cellEl = document.getElementById(`cell-${r}-${c}`);
       if (cellEl) {
         const rect = cellEl.getBoundingClientRect();
         const popup = document.createElement('div');
@@ -560,12 +562,12 @@
     const dots = document.querySelector('.wait-dots');
     const exitModal = document.getElementById('exit-modal-bg');
 
-    let player = players[myIdx];
+    let player = (state.players && state.players[myIdx]) || players[myIdx];
     if (!player && me.name) {
-      const foundIdx = players.findIndex(p => p && p.name === me.name);
-      if (foundIdx !== -1) {
-        myIdx = foundIdx;
-        player = players[myIdx];
+      const found = players.find(p => p && p.name === me.name);
+      if (found) {
+        myIdx = Number(found.idx);
+        player = found;
         me.idx = myIdx;
         me.role = 'player';
         me.isHost = !!(me.isHost || player.isHost || (state.host && state.host.name === me.name));

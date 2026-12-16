@@ -111,7 +111,8 @@
 <script src="game.js"></script>
 <script>
   const me = GameState.getMe();
-  if (!me || me.role !== 'host' || !me.code) location.href = 'index.html';
+  location.replace(me && me.code && me.isHost ? 'player.html' : 'index.html');
+  throw new Error('redirect');
   localStorage.setItem('atrapagemas_code', me.code);
   document.getElementById('game-code').textContent = me.code;
   document.getElementById('code-badge').textContent = me.code;

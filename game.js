@@ -46,36 +46,38 @@ const GEM_CODES = {
   11:'6359', 12:'4920', 13:'8173', 14:'3054', 15:'9681',
   16:'1743', 17:'5260', 18:'8937', 19:'4125', 20:'7362',
   21:'6051', 22:'3498', 23:'1584', 24:'9237', 25:'7416',
-  26:'2847', 27:'6193', 28:'7502', 29:'4681', 30:'3915'
+  26:'9354', 27:'6324', 28:'7845', 29:'3215', 30:'3915'
 };
+
+function shuffle(arr) {
+  const out = [...arr];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
 
 function generateGrid() {
   const allIds = GEM_IMAGES.map(g => g.id);
-  // Garantizar que todas las imagenes aparezcan al menos una vez
-  const mustPlace = allIds.slice().sort(() => Math.random() - 0.5);
   const totalCells = GRID_ROWS * GRID_COLS;
   const cells = new Array(totalCells).fill(null);
-  const positions = Array.from({ length: totalCells }, (_, i) => i).sort(() => Math.random() - 0.5);
+  const positions = shuffle(Array.from({ length: totalCells }, (_, i) => i));
+  const mustPlace = shuffle(allIds);
   for (let i = 0; i < mustPlace.length && i < positions.length; i++) cells[positions[i]] = mustPlace[i];
-  // Rellenar huecos sin repetir dentro de la misma fila
   for (let i = 0; i < totalCells; i++) {
     if (cells[i] !== null) continue;
     const row = Math.floor(i / GRID_COLS);
     const rowUsed = new Set();
-    for (let c = 0; c < GRID_COLS; c++) { const v = cells[row * GRID_COLS + c]; if (v !== null) rowUsed.add(v); }
-    const pool = allIds.filter(id => !rowUsed.has(id));
-    cells[i] = (pool.length ? pool : allIds)[Math.floor(Math.random() * (pool.length || allIds.length))];
-  }
-  // Resolver duplicados en fila y barajar
-  for (let r = 0; r < GRID_ROWS; r++) {
-    const seen = new Set();
     for (let c = 0; c < GRID_COLS; c++) {
-      const idx = r * GRID_COLS + c;
-      if (!seen.has(cells[idx])) { seen.add(cells[idx]); continue; }
-      const pool = allIds.filter(id => !seen.has(id));
-      if (pool.length) { cells[idx] = pool[Math.floor(Math.random() * pool.length)]; seen.add(cells[idx]); }
+      const v = cells[row * GRID_COLS + c];
+      if (v !== null) rowUsed.add(v);
     }
-    const rowSlice = cells.slice(r * GRID_COLS, (r + 1) * GRID_COLS).sort(() => Math.random() - 0.5);
+    const pool = allIds.filter(id => !rowUsed.has(id));
+    cells[i] = pool[Math.floor(Math.random() * pool.length)];
+  }
+  for (let r = 0; r < GRID_ROWS; r++) {
+    const rowSlice = shuffle(cells.slice(r * GRID_COLS, (r + 1) * GRID_COLS));
     for (let c = 0; c < GRID_COLS; c++) cells[r * GRID_COLS + c] = rowSlice[c];
   }
   const grid = [];
@@ -249,14 +251,15 @@ const GameState = {
 
     const playersObj = snap.players || {};
     const playersArr = Object.keys(playersObj).sort((a,b)=>Number(a)-Number(b)).map(k=>playersObj[k]).filter(Boolean);
-    const existingIdx = playersArr.findIndex(p => p && p.name === name);
-    if (existingIdx !== -1) {
-      const existing = playersArr[existingIdx];
-      const isHost = !!(existing && existing.isHost) || (snap.host && snap.host.name === name);
-      localStorage.setItem('atrapagemas_me', JSON.stringify({ role: 'player', name, idx: existingIdx, code: clean, isHost }));
+    const existing = playersArr.find(p => p && p.name === name);
+    if (existing) {
+      const idx = Number(existing.idx);
+      const isHost = !!existing.isHost || (snap.host && snap.host.name === name);
+      localStorage.setItem('atrapagemas_me', JSON.stringify({ role: 'player', name, idx, code: clean, isHost }));
       await fetchFullState();
-      return { ok: true, idx: existingIdx, code: clean };
+      return { ok: true, idx, code: clean };
     }
+    if (snap.started) return { ok: false, reason: 'started' };
     if (Number.isFinite(MAX_PLAYERS) && playersArr.length >= MAX_PLAYERS) return { ok: false, reason: 'full' };
     const idx = playersArr.length;
     const existingSigs = new Set(playersArr.map(p => p.grid ? gridSignature(p.grid) : '').filter(Boolean));
@@ -289,15 +292,15 @@ const GameState = {
       name: p.name, score: p.score, moves: p.moves,
       revealed: p.grid ? p.grid.flat().filter(c => c.revealed).length : 0
     })).sort((a,b) => b.score - a.score);
-    await this._log('La partida ha finalizado');
+    const logs = Array.isArray(cachedState && cachedState.log) ? [...cachedState.log] : Object.values((cachedState && cachedState.log) || {});
+    logs.unshift({ msg: 'La partida ha finalizado', ts: Date.now() });
+    if (logs.length > 150) logs.length = 150;
     await fbSet('', {
       code: getGameCode(), started: false, ended: true, startedAt: null,
       host: (cachedState && cachedState.host) || null,
-      players: {}, log: (cachedState && cachedState.log) || [], finalResults
+      players: {}, log: logs, finalResults
     });
     localStorage.removeItem('atrapagemas_me');
-    // keep code so leaderboard can show? no, clear it
-    localStorage.removeItem('atrapagemas_code');
     await fetchFullState();
   },
 
@@ -305,7 +308,7 @@ const GameState = {
     const state = this.get();
     if (!state.started || state.ended) return false;
     const players = getPlayersArray(state);
-    const player = players[playerIdx];
+    const player = (state.players && state.players[playerIdx]) || players[playerIdx];
     if (!player || !player.grid) return false;
 
     let activeRow = -1;
@@ -325,7 +328,7 @@ const GameState = {
     if (rowComplete) newScore += 25;
     const gem = GEM_IMAGES.find(g => g.id === cell.gemId);
 
-    await fbSet(`players/${playerIdx}`, {
+    await fbSet(`players/${player.idx}`, {
       ...player, grid: newGrid, score: newScore, moves: (player.moves || 0) + 1,
       lastAction: { row, col, ts: Date.now() }
     });
