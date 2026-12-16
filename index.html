@@ -67,6 +67,7 @@
     </div>
 
     <button class="enter-btn" id="enter-btn" onclick="enterGame()">Crear partida</button>
+    <button class="enter-btn" id="reset-session" onclick="resetSession()" style="display:none;background:rgba(255,255,255,0.04);border-color:rgba(255,120,120,0.35);color:#ff9a9a;">Salir de esta sesión</button>
 
     <div class="code-display" id="code-display">
       <div class="label">Codigo de tu partida</div>
@@ -90,8 +91,17 @@
     document.getElementById('btn-create').classList.toggle('active', mode === 'create');
     document.getElementById('btn-join').classList.toggle('active', mode === 'join');
     document.getElementById('code-group').style.display = mode === 'join' ? 'block' : 'none';
-    document.getElementById('enter-btn').textContent = mode === 'create' ? 'Crear partida' : 'Unirse a partida';
+    const btn = document.getElementById('enter-btn');
+    btn.textContent = mode === 'create' ? 'Crear partida' : 'Unirse a partida';
+    btn.disabled = false;
+    btn.onclick = enterGame;
     document.getElementById('code-error').style.display = 'none';
+  }
+
+  function resetSession() {
+    localStorage.removeItem('atrapagemas_me');
+    localStorage.removeItem('atrapagemas_code');
+    location.reload();
   }
 
   function showError(msg) {
@@ -159,6 +169,7 @@
   const me = GameState.getMe();
   if (me && me.code) {
     localStorage.setItem('atrapagemas_code', me.code);
+    document.getElementById('reset-session').style.display = 'block';
     if (me.isHost) {
       selectMode('create');
       document.getElementById('created-code').textContent = me.code;

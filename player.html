@@ -254,8 +254,10 @@
 <div class="wait-overlay" id="wait-overlay">
   <div class="wait-icon">💎</div>
   <div class="wait-title">Esperando inicio</div>
-  <div class="wait-sub">Partida comenzando...</div>
+  <div class="wait-sub">Comparte el codigo y espera a que el host inicie la partida.</div>
   <div class="wait-dots"><div class="wait-dot"></div><div class="wait-dot"></div><div class="wait-dot"></div></div>
+  <button class="btn btn-success" id="btn-start-game-overlay" style="display:none;" onclick="hostStartGame()">Iniciar partida</button>
+  <button class="btn btn-danger" id="btn-leave-game-overlay" style="display:none;" onclick="leaveGame()">Salir y nueva partida</button>
 </div>
 
 <!-- Modal salida (partida terminada) -->
@@ -334,9 +336,9 @@
 <script src="game.js"></script>
 <script>
   const me = GameState.getMe();
-  if (!me || me.role !== 'player') location.href = 'index.html';
+  if (!me || !me.code || (me.role !== 'player' && me.role !== 'host')) location.href = 'index.html';
 
-  const myIdx = me.idx;
+  let myIdx = Math.max(0, Number(me.idx) || 0);
   document.getElementById('player-name-bar').textContent = me.name;
   document.getElementById('player-badge').textContent = `J${myIdx + 1}`;
 
@@ -522,29 +524,93 @@
     }).join('') || '<div style="color:rgba(150,190,255,0.3);font-size:0.8rem;">Solo tú</div>';
   }
 
+  let startingGame = false;
+
+  async function hostStartGame() {
+    const state = GameState.get();
+    if (!state || state.ended || startingGame) return;
+    startingGame = true;
+    const btn = document.getElementById('btn-start-game-overlay');
+    btn.disabled = true;
+    btn.textContent = 'Iniciando...';
+    try {
+      await GameState.startGame();
+    } finally {
+      startingGame = false;
+      btn.disabled = false;
+      btn.textContent = 'Iniciar partida';
+      refresh();
+    }
+  }
+
+  function leaveGame() {
+    localStorage.removeItem('atrapagemas_me');
+    localStorage.removeItem('atrapagemas_code');
+    location.href = 'index.html';
+  }
+
   function refresh() {
     const state = GameState.get();
     const players = GameState.getPlayers();
-    const player = players[myIdx];
-    if (!player) return;
-
     const overlay = document.getElementById('wait-overlay');
-    if (state.started && !state.ended) {
-      overlay.classList.add('hidden');
-    } else {
-      overlay.classList.remove('hidden');
-      if (state.ended) {
-        document.querySelector('.wait-title').textContent = 'Partida finalizada';
-        document.querySelector('.wait-sub').textContent = 'El host ha terminado la partida.';
-        document.querySelector('.wait-dots').style.display = 'none';
+    const startBtn = document.getElementById('btn-start-game-overlay');
+    const leaveBtn = document.getElementById('btn-leave-game-overlay');
+    const title = document.querySelector('.wait-title');
+    const sub = document.querySelector('.wait-sub');
+    const dots = document.querySelector('.wait-dots');
+    const exitModal = document.getElementById('exit-modal-bg');
+
+    let player = players[myIdx];
+    if (!player && me.name) {
+      const foundIdx = players.findIndex(p => p && p.name === me.name);
+      if (foundIdx !== -1) {
+        myIdx = foundIdx;
+        player = players[myIdx];
+        me.idx = myIdx;
+        me.role = 'player';
+        me.isHost = !!(me.isHost || player.isHost || (state.host && state.host.name === me.name));
+        localStorage.setItem('atrapagemas_me', JSON.stringify(me));
+        document.getElementById('player-badge').textContent = `J${myIdx + 1}`;
       }
     }
 
-    // Mostrar modal de salida si la partida terminó
-    const exitModal = document.getElementById('exit-modal-bg');
-    if (state.started && state.ended) {
+    const isHost = !!(me.isHost || me.role === 'host' || (state.host && state.host.name === me.name) || (player && player.isHost));
+    const hasPlayer = !!player;
+    const canStart = isHost && hasPlayer && !state.started && !state.ended && !startingGame;
+
+    startBtn.style.display = canStart ? 'inline-flex' : 'none';
+    leaveBtn.style.display = hasPlayer ? 'none' : 'inline-flex';
+
+    if (state.ended) {
+      overlay.classList.remove('hidden');
+      title.textContent = 'Partida finalizada';
+      sub.textContent = 'El host ha terminado la partida.';
+      dots.style.display = 'none';
       exitModal.classList.remove('hidden');
+      return;
+    }
+
+    if (!player) {
+      overlay.classList.remove('hidden');
+      title.textContent = 'No se encontro tu jugador';
+      sub.textContent = isHost
+        ? 'Vuelve al lobby y crea una partida nueva.'
+        : 'Vuelve al lobby y entra con el codigo de la partida.';
+      dots.style.display = 'none';
+      exitModal.classList.add('hidden');
+      return;
+    }
+
+    if (state.started) {
+      overlay.classList.add('hidden');
+      exitModal.classList.add('hidden');
     } else {
+      overlay.classList.remove('hidden');
+      title.textContent = isHost ? 'Sala lista' : 'Esperando inicio';
+      sub.textContent = isHost
+        ? `Codigo ${state.code || me.code || ''}. Comparte el codigo y pulsa Iniciar partida.`
+        : 'Comparte el codigo y espera a que el host inicie la partida.';
+      dots.style.display = isHost ? 'none' : 'flex';
       exitModal.classList.add('hidden');
     }
 
